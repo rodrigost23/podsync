@@ -131,6 +131,9 @@ func (c *Config) validate() error {
 		if err := feed.ValidateEpisodeRegex(f.EpisodeRegex); err != nil {
 			result = multierror.Append(result, errors.Wrapf(err, "invalid episode_regex for %q", id))
 		}
+		if err := feed.ValidateSeasonRules(f.Seasons); err != nil {
+			result = multierror.Append(result, errors.Wrapf(err, "invalid seasons for %q", id))
+		}
 		if f.Format == model.FormatCustom {
 			if err := feed.ValidateCustomExtension(f.CustomFormat.Extension); err != nil {
 				result = multierror.Append(result, errors.Wrapf(err, "invalid custom_format.extension for %q", id))

@@ -67,6 +67,28 @@ type Config struct {
 	// as <itunes:episode>. Episodes whose title does not match get no episode number.
 	// Example: 'Ep\.(\d+)' turns "NAME | Ep.18 | Show" into episode 18.
 	EpisodeRegex string `toml:"episode_regex"`
+	// Seasons assigns episodes to seasons by title. Rules are checked in order and the
+	// first one whose title regex matches wins; episodes matching no rule get no season.
+	// Example:
+	//   seasons = [
+	//     { title = 'RECAP', season = 1, bonus = true },
+	//     { title = 'Ep\.(2[2-9]|[3-9]\d)', season = 2, name = "Second season" },
+	//     { title = 'Ep\.\d+', season = 1 },
+	//   ]
+	Seasons []SeasonRule `toml:"seasons"`
+}
+
+// SeasonRule puts the episodes whose title matches Title into a season.
+type SeasonRule struct {
+	// Title is a Go regular expression matched against the episode title.
+	Title string `toml:"title"`
+	// Season is the season number written as <itunes:season>. Apple requires a positive integer.
+	Season int `toml:"season"`
+	// Name is an optional season name, written as <podcast:season name="..."> (Podcasting 2.0).
+	Name string `toml:"name"`
+	// Bonus marks the episode as <itunes:episodeType>bonus</itunes:episodeType>. Apple places a
+	// bonus that has a season but no episode number after all the full episodes of that season.
+	Bonus bool `toml:"bonus"`
 }
 
 type CustomFormat struct {

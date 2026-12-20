@@ -126,6 +126,17 @@ vimeo = [ # Multiple keys will be rotated.
   # Example: turns "Some Title | Ep.18 | My Show" into episode 18.
   episode_regex = 'Ep\.(\d+)'
 
+  # Optional season rules, matched against the episode title. The first matching rule wins and
+  # episodes that match no rule get no season. `season` must be a positive integer (written as
+  # <itunes:season>). `name` adds a Podcasting 2.0 <podcast:season name="..."> tag. `bonus = true`
+  # adds <itunes:episodeType>bonus</itunes:episodeType>: Apple places a bonus that has a season
+  # but no episode number after all the full episodes of that season.
+  seasons = [
+    { title = 'Season 1 recap', season = 1, bonus = true },
+    { title = 'Ep\.(2[2-9]|[3-9]\d)', season = 2, name = "Second season" },
+    { title = 'Ep\.\d+', season = 1 },
+  ]
+
   # When set to true, podcasts indexers such as iTunes or Google Podcasts will not index this podcast
   private_feed = true
 

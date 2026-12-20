@@ -8,6 +8,7 @@ import (
 
 	itunes "github.com/eduncan911/podcast"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/pelletier/go-toml"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -215,6 +216,100 @@ func TestRenderXMLWithoutEpisodeRegex(t *testing.T) {
 
 	assert.Equal(t, podcast.String(), RenderXML(podcast, &feed, &cfg))
 	assert.NotContains(t, RenderXML(podcast, &feed, &cfg), "itunes:episode")
+}
+
+func TestValidateSeasonRules(t *testing.T) {
+	assert.NoError(t, ValidateSeasonRules(nil))
+	assert.NoError(t, ValidateSeasonRules([]SeasonRule{{Title: `Ep\.\d+`, Season: 1}}))
+	assert.Error(t, ValidateSeasonRules([]SeasonRule{{Title: "", Season: 1}}), "empty title")
+	assert.Error(t, ValidateSeasonRules([]SeasonRule{{Title: `Ep\.(\d+`, Season: 1}}), "does not compile")
+	assert.Error(t, ValidateSeasonRules([]SeasonRule{{Title: "x", Season: 0}}), "season 0 is not allowed")
+}
+
+func TestSeasonFor(t *testing.T) {
+	rules := []SeasonRule{
+		{Title: "RECAP", Season: 1, Bonus: true},
+		{Title: `Ep\.(2[2-9]|[3-9]\d)`, Season: 2},
+		{Title: `Ep\.\d+`, Season: 1},
+	}
+
+	rule := SeasonFor(rules, "RECAP | Ep.22 | Show")
+	require.NotNil(t, rule)
+	assert.True(t, rule.Bonus, "the first matching rule wins")
+
+	rule = SeasonFor(rules, "A | Ep.22 | Show")
+	require.NotNil(t, rule)
+	assert.Equal(t, 2, rule.Season)
+
+	rule = SeasonFor(rules, "A | Ep.21 | Show")
+	require.NotNil(t, rule)
+	assert.Equal(t, 1, rule.Season)
+
+	assert.Nil(t, SeasonFor(rules, "Something else"))
+}
+
+func TestSeasonRulesFromTOML(t *testing.T) {
+	var cfg Config
+	require.NoError(t, toml.Unmarshal([]byte(`
+seasons = [
+  { title = 'RECAP', season = 1, bonus = true },
+  { title = 'Ep\.2\d', season = 2, name = "Second" },
+]
+`), &cfg))
+
+	require.Len(t, cfg.Seasons, 2)
+	assert.Equal(t, SeasonRule{Title: "RECAP", Season: 1, Bonus: true}, cfg.Seasons[0])
+	assert.Equal(t, SeasonRule{Title: `Ep\.2\d`, Season: 2, Name: "Second"}, cfg.Seasons[1])
+}
+
+func TestRenderXMLSeasons(t *testing.T) {
+	feed := model.Feed{
+		Episodes: []*model.Episode{
+			{ID: "aaa", Status: model.EpisodeDownloaded, Title: "ONE | Ep.21 | Show", Description: "d"},
+			{ID: "bbb", Status: model.EpisodeDownloaded, Title: "RECAP | Show", Description: "d"},
+			{ID: "ccc", Status: model.EpisodeDownloaded, Title: "THREE | Ep.22 | Show", Description: "d"},
+			{ID: "ddd", Status: model.EpisodeDownloaded, Title: "Unrelated", Description: "d"},
+		},
+	}
+	cfg := Config{
+		ID:           "test",
+		EpisodeRegex: `Ep\.(\d+)`,
+		Seasons: []SeasonRule{
+			{Title: "RECAP", Season: 1, Bonus: true},
+			{Title: `Ep\.(2[2-9]|[3-9]\d)`, Season: 2, Name: `Season "2"`},
+			{Title: `Ep\.\d+`, Season: 1},
+		},
+	}
+
+	podcast, err := Build(context.Background(), &feed, &cfg, "http://localhost/")
+	require.NoError(t, err)
+
+	out := RenderXML(podcast, &feed, &cfg)
+
+	assert.Contains(t, out, "<guid>aaa</guid>\n      <itunes:episode>21</itunes:episode>\n      <itunes:season>1</itunes:season>\n")
+	assert.Contains(t, out, "<guid>bbb</guid>\n      <itunes:season>1</itunes:season>\n      <itunes:episodeType>bonus</itunes:episodeType>\n")
+	assert.Equal(t, 2, strings.Count(out, "<itunes:episode>"), "the bonus has no episode number")
+	assert.Contains(t, out, `<podcast:season name="Season &#34;2&#34;">2</podcast:season>`)
+	assert.Contains(t, out, `<rss xmlns:podcast="https://podcastindex.org/namespace/1.0" `)
+	assert.NotContains(t, out, "<guid>ddd</guid>\n      <itunes:")
+	assert.Equal(t, 3, strings.Count(out, "<itunes:season>"))
+}
+
+func TestRenderXMLSeasonsWithoutNames(t *testing.T) {
+	feed := model.Feed{
+		Episodes: []*model.Episode{
+			{ID: "aaa", Status: model.EpisodeDownloaded, Title: "ONE | Ep.1 | Show", Description: "d"},
+		},
+	}
+	cfg := Config{ID: "test", Seasons: []SeasonRule{{Title: `Ep\.\d+`, Season: 1}}}
+
+	podcast, err := Build(context.Background(), &feed, &cfg, "http://localhost/")
+	require.NoError(t, err)
+
+	out := RenderXML(podcast, &feed, &cfg)
+	assert.Contains(t, out, "<itunes:season>1</itunes:season>")
+	assert.NotContains(t, out, "podcast:season", "the namespace is only declared when a season has a name")
+	assert.NotContains(t, out, "xmlns:podcast")
 }
 
 func TestEpisodeNameWithCustomExtensionNormalization(t *testing.T) {

@@ -236,30 +236,98 @@ func EpisodeNumber(pattern, title string) (int, bool) {
 	return number, true
 }
 
-// RenderXML renders the podcast to RSS text. When the feed has an episode_regex it also
-// adds <itunes:episode> to each item. The podcast library has no field for that tag, so it
-// is inserted into the rendered text right after the item's <guid>.
+// ValidateSeasonRules checks that every season rule has a valid title regex and a positive
+// season number.
+func ValidateSeasonRules(rules []SeasonRule) error {
+	for i, rule := range rules {
+		if strings.TrimSpace(rule.Title) == "" {
+			return errors.Errorf("seasons[%d]: title is required", i)
+		}
+		if _, err := regexp.Compile(rule.Title); err != nil {
+			return errors.Wrapf(err, "seasons[%d]: title is not a valid regular expression", i)
+		}
+		if rule.Season < 1 {
+			return errors.Errorf("seasons[%d]: season must be a positive integer, got %d", i, rule.Season)
+		}
+	}
+	return nil
+}
+
+// SeasonFor returns the first season rule whose title regex matches title, or nil.
+func SeasonFor(rules []SeasonRule, title string) *SeasonRule {
+	for i := range rules {
+		re, err := regexp.Compile(rules[i].Title)
+		if err != nil {
+			continue
+		}
+		if re.MatchString(title) {
+			return &rules[i]
+		}
+	}
+	return nil
+}
+
+const podcastNamespace = "https://podcastindex.org/namespace/1.0"
+
+func escapeXML(value string) (string, bool) {
+	var escaped strings.Builder
+	if err := xml.EscapeText(&escaped, []byte(value)); err != nil {
+		return "", false
+	}
+	return escaped.String(), true
+}
+
+// RenderXML renders the podcast to RSS text. The podcast library has no fields for the
+// episode and season tags, so they are inserted into the rendered text right after each
+// item's <guid>: <itunes:episode> (from episode_regex), <itunes:season> and
+// <itunes:episodeType> (from seasons), plus <podcast:season> for named seasons.
 func RenderXML(podcast *itunes.Podcast, feed *model.Feed, cfg *Config) string {
 	out := podcast.String()
-	if feed == nil || cfg == nil || strings.TrimSpace(cfg.EpisodeRegex) == "" {
+	if feed == nil || cfg == nil {
 		return out
 	}
+
+	var usesPodcastNamespace bool
 
 	for _, episode := range feed.Episodes {
 		if episode.Status != model.EpisodeDownloaded {
 			continue
 		}
-		number, ok := EpisodeNumber(cfg.EpisodeRegex, episode.Title)
-		if !ok {
+
+		var tags []string
+		if number, ok := EpisodeNumber(cfg.EpisodeRegex, episode.Title); ok {
+			tags = append(tags, fmt.Sprintf("<itunes:episode>%d</itunes:episode>", number))
+		}
+		if rule := SeasonFor(cfg.Seasons, episode.Title); rule != nil {
+			tags = append(tags, fmt.Sprintf("<itunes:season>%d</itunes:season>", rule.Season))
+			if rule.Bonus {
+				tags = append(tags, "<itunes:episodeType>bonus</itunes:episodeType>")
+			}
+			if rule.Name != "" {
+				if name, ok := escapeXML(rule.Name); ok {
+					tags = append(tags, fmt.Sprintf(`<podcast:season name="%s">%d</podcast:season>`, name, rule.Season))
+					usesPodcastNamespace = true
+				}
+			}
+		}
+		if len(tags) == 0 {
 			continue
 		}
 
-		var escaped strings.Builder
-		if err := xml.EscapeText(&escaped, []byte(episode.ID)); err != nil {
+		id, ok := escapeXML(episode.ID)
+		if !ok {
 			continue
 		}
-		guid := fmt.Sprintf("<guid>%s</guid>", escaped.String())
-		out = strings.Replace(out, guid, fmt.Sprintf("%s\n      <itunes:episode>%d</itunes:episode>", guid, number), 1)
+		guid := fmt.Sprintf("<guid>%s</guid>", id)
+		insert := guid
+		for _, tag := range tags {
+			insert += "\n      " + tag
+		}
+		out = strings.Replace(out, guid, insert, 1)
+	}
+
+	if usesPodcastNamespace {
+		out = strings.Replace(out, "<rss ", fmt.Sprintf(`<rss xmlns:podcast="%s" `, podcastNamespace), 1)
 	}
 
 	return out
