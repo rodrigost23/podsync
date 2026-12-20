@@ -2,6 +2,7 @@ package feed
 
 import (
 	"context"
+	"encoding/xml"
 	"fmt"
 	"regexp"
 	"sort"
@@ -195,6 +196,73 @@ func Build(_ctx context.Context, feed *model.Feed, cfg *Config, hostname string)
 	}
 
 	return &p, nil
+}
+
+// ValidateEpisodeRegex checks that an episode_regex compiles and has a capture group.
+// An empty pattern is valid and disables episode numbering.
+func ValidateEpisodeRegex(pattern string) error {
+	if strings.TrimSpace(pattern) == "" {
+		return nil
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return errors.Wrap(err, "episode_regex is not a valid regular expression")
+	}
+	if re.NumSubexp() < 1 {
+		return errors.New("episode_regex needs a capture group for the episode number, e.g. 'Ep\\.(\\d+)'")
+	}
+	return nil
+}
+
+// EpisodeNumber extracts the episode number from a title using the first capture
+// group of pattern. It returns false when the pattern is empty or invalid, does not
+// match, or the captured text is not a positive integer.
+func EpisodeNumber(pattern, title string) (int, bool) {
+	if strings.TrimSpace(pattern) == "" {
+		return 0, false
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil || re.NumSubexp() < 1 {
+		return 0, false
+	}
+	match := re.FindStringSubmatch(title)
+	if len(match) < 2 {
+		return 0, false
+	}
+	number, err := strconv.Atoi(strings.TrimSpace(match[1]))
+	if err != nil || number <= 0 {
+		return 0, false
+	}
+	return number, true
+}
+
+// RenderXML renders the podcast to RSS text. When the feed has an episode_regex it also
+// adds <itunes:episode> to each item. The podcast library has no field for that tag, so it
+// is inserted into the rendered text right after the item's <guid>.
+func RenderXML(podcast *itunes.Podcast, feed *model.Feed, cfg *Config) string {
+	out := podcast.String()
+	if feed == nil || cfg == nil || strings.TrimSpace(cfg.EpisodeRegex) == "" {
+		return out
+	}
+
+	for _, episode := range feed.Episodes {
+		if episode.Status != model.EpisodeDownloaded {
+			continue
+		}
+		number, ok := EpisodeNumber(cfg.EpisodeRegex, episode.Title)
+		if !ok {
+			continue
+		}
+
+		var escaped strings.Builder
+		if err := xml.EscapeText(&escaped, []byte(episode.ID)); err != nil {
+			continue
+		}
+		guid := fmt.Sprintf("<guid>%s</guid>", escaped.String())
+		out = strings.Replace(out, guid, fmt.Sprintf("%s\n      <itunes:episode>%d</itunes:episode>", guid, number), 1)
+	}
+
+	return out
 }
 
 func EpisodeName(feedConfig *Config, episode *model.Episode) string {

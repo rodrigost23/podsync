@@ -120,6 +120,12 @@ vimeo = [ # Multiple keys will be rotated.
   # Example output: 2026-02-08_My_Video_Title_dQw4w9WgXcQ.mp4
   filename_template = "{{pub_date}}_{{title}}_{{id}}"
 
+  # Optional Go regular expression matched against each episode title. Its first capture group
+  # must be a positive integer, which is written to the feed as <itunes:episode> so podcast apps
+  # can show "Episode 18". Titles that do not match get no episode number.
+  # Example: turns "Some Title | Ep.18 | My Show" into episode 18.
+  episode_regex = 'Ep\.(\d+)'
+
   # When set to true, podcasts indexers such as iTunes or Google Podcasts will not index this podcast
   private_feed = true
 

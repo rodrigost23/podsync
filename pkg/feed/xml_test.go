@@ -2,6 +2,7 @@ package feed
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,6 +146,75 @@ func TestValidateCustomExtension(t *testing.T) {
 	assert.NoError(t, ValidateCustomExtension(".M4A"))
 	assert.Error(t, ValidateCustomExtension(""))
 	assert.Error(t, ValidateCustomExtension("../mp3"))
+}
+
+func TestValidateEpisodeRegex(t *testing.T) {
+	assert.NoError(t, ValidateEpisodeRegex(""))
+	assert.NoError(t, ValidateEpisodeRegex(`Ep\.(\d+)`))
+	assert.Error(t, ValidateEpisodeRegex(`Ep\.\d+`), "no capture group")
+	assert.Error(t, ValidateEpisodeRegex(`Ep\.(\d+`), "does not compile")
+}
+
+func TestEpisodeNumber(t *testing.T) {
+	pattern := `Ep\.(\d+)`
+
+	number, ok := EpisodeNumber(pattern, "Some Title | Ep.18 | Show")
+	assert.True(t, ok)
+	assert.Equal(t, 18, number)
+
+	number, ok = EpisodeNumber(pattern, "A | Ep.007 | B")
+	assert.True(t, ok)
+	assert.Equal(t, 7, number, "leading zeros are dropped")
+
+	_, ok = EpisodeNumber(pattern, "Some Title | Special | Show")
+	assert.False(t, ok, "no match")
+
+	_, ok = EpisodeNumber(pattern, "A | Ep.0 | B")
+	assert.False(t, ok, "zero is not a valid episode number")
+
+	_, ok = EpisodeNumber("", "Ep.5")
+	assert.False(t, ok, "empty pattern disables numbering")
+
+	_, ok = EpisodeNumber(`Ep\.\d+`, "Ep.5")
+	assert.False(t, ok, "pattern without a capture group")
+
+	_, ok = EpisodeNumber(`(Ep\.\d+)`, "Ep.5")
+	assert.False(t, ok, "capture group is not a number")
+}
+
+func TestRenderXMLEpisodeNumbers(t *testing.T) {
+	feed := model.Feed{
+		Episodes: []*model.Episode{
+			{ID: "aaa", Status: model.EpisodeDownloaded, Title: "ONE | Ep.18 | Show", Description: "d"},
+			{ID: "bbb", Status: model.EpisodeDownloaded, Title: "TWO | Especial | Show", Description: "d"},
+			{ID: "ccc", Status: model.EpisodeNew, Title: "THREE | Ep.19 | Show", Description: "d"},
+		},
+	}
+	cfg := Config{ID: "test", EpisodeRegex: `Ep\.(\d+)`}
+
+	podcast, err := Build(context.Background(), &feed, &cfg, "http://localhost/")
+	require.NoError(t, err)
+
+	out := RenderXML(podcast, &feed, &cfg)
+
+	assert.Contains(t, out, "<guid>aaa</guid>\n      <itunes:episode>18</itunes:episode>")
+	assert.Equal(t, 1, strings.Count(out, "<itunes:episode>"), "only the matching downloaded episode is numbered")
+	assert.NotContains(t, out, "<guid>ccc</guid>", "episodes that are not downloaded are not in the feed")
+}
+
+func TestRenderXMLWithoutEpisodeRegex(t *testing.T) {
+	feed := model.Feed{
+		Episodes: []*model.Episode{
+			{ID: "aaa", Status: model.EpisodeDownloaded, Title: "ONE | Ep.18 | Show", Description: "d"},
+		},
+	}
+	cfg := Config{ID: "test"}
+
+	podcast, err := Build(context.Background(), &feed, &cfg, "http://localhost/")
+	require.NoError(t, err)
+
+	assert.Equal(t, podcast.String(), RenderXML(podcast, &feed, &cfg))
+	assert.NotContains(t, RenderXML(podcast, &feed, &cfg), "itunes:episode")
 }
 
 func TestEpisodeNameWithCustomExtensionNormalization(t *testing.T) {

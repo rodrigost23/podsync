@@ -339,7 +339,7 @@ func (u *Manager) buildXML(ctx context.Context, feedConfig *feed.Config) error {
 	}
 
 	var (
-		reader  = bytes.NewReader([]byte(podcast.String()))
+		reader  = bytes.NewReader([]byte(feed.RenderXML(podcast, f, feedConfig)))
 		xmlName = fmt.Sprintf("%s.xml", feedConfig.ID)
 	)
 

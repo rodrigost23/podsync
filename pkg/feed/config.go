@@ -62,6 +62,11 @@ type Config struct {
 	// FilenameTemplate controls output media filename (without extension)
 	// Supported tokens: {{id}}, {{title}}, {{pub_date}}, {{feed_id}}
 	FilenameTemplate string `toml:"filename_template"`
+	// EpisodeRegex is a Go regular expression matched against each episode title.
+	// Its first capture group must be a positive integer, which is written to the feed
+	// as <itunes:episode>. Episodes whose title does not match get no episode number.
+	// Example: 'Ep\.(\d+)' turns "NAME | Ep.18 | Show" into episode 18.
+	EpisodeRegex string `toml:"episode_regex"`
 }
 
 type CustomFormat struct {
