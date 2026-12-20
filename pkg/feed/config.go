@@ -76,6 +76,23 @@ type Config struct {
 	//     { title = 'Ep\.\d+', season = 1 },
 	//   ]
 	Seasons []SeasonRule `toml:"seasons"`
+	// TitleReplace rewrites the episode titles shown in the feed. Rules are applied in order
+	// with Go's regexp ReplaceAllString, so `with` can use $1-style group references. Filters,
+	// episode_regex, seasons and filenames still see the original title.
+	// Example: strip a " | Ep.18" suffix and the show name:
+	//   title_replace = [
+	//     { regex = '\s*\|\s*Ep\.\d+', with = '' },
+	//     { regex = '\s*\|\s*My Show$', with = '' },
+	//   ]
+	TitleReplace []TitleReplacement `toml:"title_replace"`
+}
+
+// TitleReplacement is one find-and-replace step applied to episode titles.
+type TitleReplacement struct {
+	// Regex is a Go regular expression.
+	Regex string `toml:"regex"`
+	// With is the replacement text, which may reference capture groups as $1.
+	With string `toml:"with"`
 }
 
 // SeasonRule puts the episodes whose title matches Title into a season.

@@ -312,6 +312,49 @@ func TestRenderXMLSeasonsWithoutNames(t *testing.T) {
 	assert.NotContains(t, out, "xmlns:podcast")
 }
 
+func TestValidateTitleReplacements(t *testing.T) {
+	assert.NoError(t, ValidateTitleReplacements(nil))
+	assert.NoError(t, ValidateTitleReplacements([]TitleReplacement{{Regex: `\s*\|\s*Ep\.\d+`}}))
+	assert.Error(t, ValidateTitleReplacements([]TitleReplacement{{Regex: ""}}), "empty regex")
+	assert.Error(t, ValidateTitleReplacements([]TitleReplacement{{Regex: `(`}}), "does not compile")
+}
+
+func TestDisplayTitle(t *testing.T) {
+	rules := []TitleReplacement{
+		{Regex: `\s*\|\s*Ep\.\d+`, With: ""},
+		{Regex: `\s*\|\s*Show$`, With: ""},
+	}
+
+	assert.Equal(t, "Some Title", DisplayTitle(rules, "Some Title | Ep.18 | Show"))
+	assert.Equal(t, "Some Title", DisplayTitle(rules, "Some Title | Show"))
+	assert.Equal(t, "Some Title | Special", DisplayTitle(rules, "Some Title | Special | Show"))
+	assert.Equal(t, "Title", DisplayTitle(nil, "Title"), "no rules leaves the title alone")
+	assert.Equal(t, "| Show", DisplayTitle([]TitleReplacement{{Regex: `.*`}}, "| Show"), "an empty result keeps the original")
+	assert.Equal(t, "B A", DisplayTitle([]TitleReplacement{{Regex: `(\w) (\w)`, With: "$2 $1"}}, "A B"), "group references")
+}
+
+func TestBuildXMLTitleReplace(t *testing.T) {
+	feed := model.Feed{
+		Episodes: []*model.Episode{
+			{ID: "1", Status: model.EpisodeDownloaded, Title: "Some Title | Ep.18 | Show", Description: "d"},
+		},
+	}
+	cfg := Config{
+		ID:           "test",
+		EpisodeRegex: `Ep\.(\d+)`,
+		TitleReplace: []TitleReplacement{{Regex: `\s*\|\s*Ep\.\d+`}, {Regex: `\s*\|\s*Show$`}},
+	}
+
+	podcast, err := Build(context.Background(), &feed, &cfg, "http://localhost/")
+	require.NoError(t, err)
+	require.Len(t, podcast.Items, 1)
+	assert.Equal(t, "Some Title", podcast.Items[0].Title)
+
+	out := RenderXML(podcast, &feed, &cfg)
+	assert.Contains(t, out, "<itunes:episode>18</itunes:episode>", "episode_regex still sees the original title")
+	assert.Equal(t, "Some Title | Ep.18 | Show", feed.Episodes[0].Title, "the stored title is not modified")
+}
+
 func TestEpisodeNameWithCustomExtensionNormalization(t *testing.T) {
 	cfg := &Config{
 		ID:     "test",

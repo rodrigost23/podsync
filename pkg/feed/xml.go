@@ -138,12 +138,14 @@ func Build(_ctx context.Context, feed *model.Feed, cfg *Config, hostname string)
 			continue
 		}
 
+		displayTitle := DisplayTitle(cfg.TitleReplace, episode.Title)
+
 		item := itunes.Item{
 			GUID:        episode.ID,
 			Link:        episode.VideoURL,
-			Title:       episode.Title,
+			Title:       displayTitle,
 			Description: episode.Description,
-			ISubtitle:   episode.Title,
+			ISubtitle:   displayTitle,
 			// Some app prefer 1-based order
 			IOrder: strconv.Itoa(i + 1),
 		}
@@ -265,6 +267,37 @@ func SeasonFor(rules []SeasonRule, title string) *SeasonRule {
 		}
 	}
 	return nil
+}
+
+// ValidateTitleReplacements checks that every title_replace regex is present and compiles.
+func ValidateTitleReplacements(rules []TitleReplacement) error {
+	for i, rule := range rules {
+		if rule.Regex == "" {
+			return errors.Errorf("title_replace[%d]: regex is required", i)
+		}
+		if _, err := regexp.Compile(rule.Regex); err != nil {
+			return errors.Wrapf(err, "title_replace[%d]: regex is not valid", i)
+		}
+	}
+	return nil
+}
+
+// DisplayTitle applies the title_replace rules in order. If the result would be empty the
+// original title is kept.
+func DisplayTitle(rules []TitleReplacement, title string) string {
+	result := title
+	for _, rule := range rules {
+		re, err := regexp.Compile(rule.Regex)
+		if err != nil {
+			continue
+		}
+		result = re.ReplaceAllString(result, rule.With)
+	}
+	result = strings.TrimSpace(result)
+	if result == "" {
+		return title
+	}
+	return result
 }
 
 const podcastNamespace = "https://podcastindex.org/namespace/1.0"

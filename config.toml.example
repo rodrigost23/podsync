@@ -126,6 +126,14 @@ vimeo = [ # Multiple keys will be rotated.
   # Example: turns "Some Title | Ep.18 | My Show" into episode 18.
   episode_regex = 'Ep\.(\d+)'
 
+  # Optional find-and-replace steps applied in order to the episode titles shown in the feed.
+  # Filters, episode_regex, seasons and filenames still see the original title.
+  # Example: "Some Title | Ep.18 | My Show" becomes "Some Title".
+  title_replace = [
+    { regex = '\s*\|\s*Ep\.\d+', with = '' },
+    { regex = '\s*\|\s*My Show$', with = '' },
+  ]
+
   # Optional season rules, matched against the episode title. The first matching rule wins and
   # episodes that match no rule get no season. `season` must be a positive integer (written as
   # <itunes:season>). `name` adds a Podcasting 2.0 <podcast:season name="..."> tag. `bonus = true`
