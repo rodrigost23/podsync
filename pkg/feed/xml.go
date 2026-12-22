@@ -315,6 +315,20 @@ func escapeXML(value string) (string, bool) {
 // item's <guid>: <itunes:episode> (from episode_regex), <itunes:season> and
 // <itunes:episodeType> (from seasons), plus <podcast:season> for named seasons.
 func RenderXML(podcast *itunes.Podcast, feed *model.Feed, cfg *Config) string {
+	return RenderXMLWith(podcast, feed, cfg, RenderOptions{})
+}
+
+// RenderOptions carries what RenderXMLWith needs besides the podcast itself.
+type RenderOptions struct {
+	// Hostname is the public base URL of the server, used for transcript links.
+	Hostname string
+	// Transcripts holds the IDs of the episodes that have a transcript file. Episodes not in
+	// the set get no <podcast:transcript> tag. It is only used when cfg.TranscriptLang is set.
+	Transcripts map[string]bool
+}
+
+// RenderXMLWith is RenderXML plus a <podcast:transcript> tag for the episodes in opts.Transcripts.
+func RenderXMLWith(podcast *itunes.Podcast, feed *model.Feed, cfg *Config, opts RenderOptions) string {
 	out := podcast.String()
 	if feed == nil || cfg == nil {
 		return out
@@ -341,6 +355,13 @@ func RenderXML(podcast *itunes.Podcast, feed *model.Feed, cfg *Config) string {
 					tags = append(tags, fmt.Sprintf(`<podcast:season name="%s">%d</podcast:season>`, name, rule.Season))
 					usesPodcastNamespace = true
 				}
+			}
+		}
+		if cfg.TranscriptLang != "" && opts.Transcripts[episode.ID] {
+			transcriptURL := fmt.Sprintf("%s/%s/%s", strings.TrimRight(opts.Hostname, "/"), cfg.ID, TranscriptName(cfg, episode))
+			if href, ok := escapeXML(transcriptURL); ok {
+				tags = append(tags, fmt.Sprintf(`<podcast:transcript url="%s" type="text/vtt" language="%s"/>`, href, cfg.TranscriptLang))
+				usesPodcastNamespace = true
 			}
 		}
 		if len(tags) == 0 {

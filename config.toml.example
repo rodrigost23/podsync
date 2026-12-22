@@ -134,6 +134,13 @@ vimeo = [ # Multiple keys will be rotated.
     { regex = '\s*\|\s*My Show$', with = '' },
   ]
 
+  # Optional. Download YouTube captions in this language ("en", "pt", "pt-orig", ...) as a WebVTT
+  # transcript for each downloaded episode: the uploaded subtitles, or YouTube's automatic captions
+  # when there are none. The feed lists them with <podcast:transcript> tags, which podcast apps such
+  # as Pocket Casts can show. Automatic captions are repeated line by line by YouTube, Podsync
+  # cleans that up. Episodes without captions are skipped, and retried for 3 days after publication.
+  transcript_lang = "en"
+
   # Optional season rules, matched against the episode title. The first matching rule wins and
   # episodes that match no rule get no season. `season` must be a positive integer (written as
   # <itunes:season>). `name` adds a Podcasting 2.0 <podcast:season name="..."> tag. `bonus = true`

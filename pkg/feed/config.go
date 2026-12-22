@@ -85,6 +85,11 @@ type Config struct {
 	//     { regex = '\s*\|\s*My Show$', with = '' },
 	//   ]
 	TitleReplace []TitleReplacement `toml:"title_replace"`
+	// TranscriptLang is the subtitle language to download from YouTube (uploaded subtitles, or the
+	// automatic captions when there are none), for example "pt", "en" or "pt-orig". Each downloaded
+	// episode then gets a WebVTT transcript next to its media file, listed in the feed with a
+	// Podcasting 2.0 <podcast:transcript> tag. Empty (the default) disables transcripts.
+	TranscriptLang string `toml:"transcript_lang"`
 }
 
 // TitleReplacement is one find-and-replace step applied to episode titles.

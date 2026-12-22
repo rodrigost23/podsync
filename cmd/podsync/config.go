@@ -134,6 +134,9 @@ func (c *Config) validate() error {
 		if err := feed.ValidateSeasonRules(f.Seasons); err != nil {
 			result = multierror.Append(result, errors.Wrapf(err, "invalid seasons for %q", id))
 		}
+		if err := feed.ValidateTranscriptLang(f.TranscriptLang); err != nil {
+			result = multierror.Append(result, errors.Wrapf(err, "invalid transcript_lang for %q", id))
+		}
 		if err := feed.ValidateTitleReplacements(f.TitleReplace); err != nil {
 			result = multierror.Append(result, errors.Wrapf(err, "invalid title_replace for %q", id))
 		}

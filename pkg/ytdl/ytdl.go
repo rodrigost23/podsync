@@ -46,6 +46,8 @@ type PlaylistMetadata struct {
 
 var (
 	ErrTooManyRequests = errors.New(http.StatusText(http.StatusTooManyRequests))
+	// ErrNoTranscript means YouTube has no captions for the video in the requested language.
+	ErrNoTranscript = errors.New("no transcript available")
 )
 
 // Config is a youtube-dl related configuration
@@ -251,6 +253,72 @@ func (dl *YoutubeDl) Download(ctx context.Context, feedConfig *feed.Config, epis
 	}
 
 	return &tempFile{File: f, dir: tmpDir}, nil
+}
+
+// DownloadTranscript fetches the subtitles of an episode in feedConfig.TranscriptLang (uploaded
+// ones, or YouTube's automatic captions when there are none) and returns them as a cleaned WebVTT
+// file. It returns ErrNoTranscript when YouTube has no captions in that language.
+func (dl *YoutubeDl) DownloadTranscript(ctx context.Context, feedConfig *feed.Config, episode *model.Episode) ([]byte, error) {
+	tmpDir, err := os.MkdirTemp("", "podsync-transcript-")
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get temp dir for transcript")
+	}
+	defer func() {
+		if err := os.RemoveAll(tmpDir); err != nil {
+			log.Errorf("could not remove temp dir: %v", err)
+		}
+	}()
+
+	args := buildTranscriptArgs(feedConfig.TranscriptLang, filepath.Join(tmpDir, "transcript.%(ext)s"), episode.VideoURL)
+
+	dl.updateLock.Lock()
+	defer dl.updateLock.Unlock()
+
+	output, err := dl.exec(ctx, args...)
+	if err != nil {
+		// YouTube might block host with HTTP Error 429: Too Many Requests
+		if strings.Contains(output, "HTTP Error 429") {
+			return nil, ErrTooManyRequests
+		}
+
+		log.WithError(err).Errorf("youtube-dl transcript error: %s", episode.VideoURL)
+		log.Error(output)
+		return nil, errors.New(output)
+	}
+
+	files, err := filepath.Glob(filepath.Join(tmpDir, "*.vtt"))
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to look for downloaded transcript")
+	}
+	if len(files) == 0 {
+		return nil, ErrNoTranscript
+	}
+
+	f, err := os.Open(files[0])
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to open downloaded transcript")
+	}
+	defer f.Close()
+
+	cleaned, err := feed.CleanVTT(f)
+	if err != nil {
+		return nil, err
+	}
+
+	return cleaned, nil
+}
+
+func buildTranscriptArgs(lang, outputPath, videoURL string) []string {
+	return []string{
+		"--skip-download",
+		"--no-playlist",
+		"--write-subs",
+		"--write-auto-subs",
+		"--sub-langs", lang,
+		"--sub-format", "vtt",
+		"--output", outputPath,
+		videoURL,
+	}
 }
 
 func (dl *YoutubeDl) exec(ctx context.Context, args ...string) (string, error) {

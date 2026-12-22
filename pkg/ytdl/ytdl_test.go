@@ -9,6 +9,22 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestBuildTranscriptArgs(t *testing.T) {
+	args := buildTranscriptArgs("pt", "/tmp/x/transcript.%(ext)s", "https://youtube.com/watch?v=abc")
+
+	assert.Contains(t, args, "--skip-download")
+	assert.Contains(t, args, "--write-auto-subs")
+	assert.Equal(t, "https://youtube.com/watch?v=abc", args[len(args)-1])
+
+	for i, arg := range args {
+		if arg == "--sub-langs" {
+			assert.Equal(t, "pt", args[i+1])
+			return
+		}
+	}
+	t.Fatal("--sub-langs not found")
+}
+
 func TestBuildArgs(t *testing.T) {
 	tests := []struct {
 		name         string

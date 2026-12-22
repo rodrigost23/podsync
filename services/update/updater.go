@@ -24,7 +24,12 @@ import (
 type Downloader interface {
 	Download(ctx context.Context, feedConfig *feed.Config, episode *model.Episode) (io.ReadCloser, error)
 	PlaylistMetadata(ctx context.Context, url string) (metadata ytdl.PlaylistMetadata, err error)
+	DownloadTranscript(ctx context.Context, feedConfig *feed.Config, episode *model.Episode) ([]byte, error)
 }
+
+// transcriptGracePeriod is how long after publication a missing transcript is retried on every
+// update: YouTube generates automatic captions some time after upload.
+const transcriptGracePeriod = 72 * time.Hour
 
 type TokenList []string
 
@@ -76,6 +81,10 @@ func (u *Manager) Update(ctx context.Context, feedConfig *feed.Config) error {
 
 	if err := u.downloadEpisodes(ctx, feedConfig, episodesToDownload); err != nil {
 		return errors.Wrap(err, "download failed")
+	}
+
+	if err := u.downloadTranscripts(ctx, feedConfig); err != nil {
+		log.WithError(err).Error("transcript download failed")
 	}
 
 	if err := u.cleanup(ctx, feedConfig); err != nil {
@@ -325,10 +334,86 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 	return nil
 }
 
+// downloadTranscripts fetches the YouTube captions of downloaded episodes that have no transcript
+// file yet. Failures are logged and retried on the next update, they never fail the update.
+// An empty file marks an episode that has no captions, once it is older than transcriptGracePeriod.
+func (u *Manager) downloadTranscripts(ctx context.Context, feedConfig *feed.Config) error {
+	if feedConfig.TranscriptLang == "" {
+		return nil
+	}
+
+	var (
+		feedID  = feedConfig.ID
+		pending []*model.Episode
+	)
+
+	if err := u.db.WalkEpisodes(ctx, feedID, func(episode *model.Episode) error {
+		if episode.Status != model.EpisodeDownloaded {
+			return nil
+		}
+		if _, err := u.fs.Size(ctx, fmt.Sprintf("%s/%s", feedID, feed.TranscriptName(feedConfig, episode))); err == nil {
+			return nil
+		}
+		pending = append(pending, episode)
+		return nil
+	}); err != nil {
+		return errors.Wrap(err, "failed to build transcript list")
+	}
+
+	for _, episode := range pending {
+		var (
+			logger = log.WithFields(log.Fields{"feed_id": feedID, "episode_id": episode.ID})
+			path   = fmt.Sprintf("%s/%s", feedID, feed.TranscriptName(feedConfig, episode))
+		)
+
+		data, err := u.downloader.DownloadTranscript(ctx, feedConfig, episode)
+		if err == ytdl.ErrTooManyRequests {
+			logger.Warn("server responded with a 'Too Many Requests' error, will retry transcripts next time")
+			return nil
+		}
+		if err == ytdl.ErrNoTranscript {
+			if !episode.PubDate.IsZero() && time.Since(episode.PubDate) > transcriptGracePeriod {
+				logger.Info("no transcript available, will not look again")
+				data = nil
+			} else {
+				logger.Info("no transcript available yet, will look again")
+				continue
+			}
+		} else if err != nil {
+			logger.WithError(err).Warn("failed to download transcript")
+			continue
+		}
+
+		if _, err := u.fs.Create(ctx, path, bytes.NewReader(data)); err != nil {
+			logger.WithError(err).Error("failed to save transcript")
+			continue
+		}
+		if len(data) > 0 {
+			logger.Info("saved transcript")
+		}
+	}
+
+	return nil
+}
+
 func (u *Manager) buildXML(ctx context.Context, feedConfig *feed.Config) error {
 	f, err := u.db.GetFeed(ctx, feedConfig.ID)
 	if err != nil {
 		return err
+	}
+
+	// Episodes with a non-empty transcript file get a <podcast:transcript> tag
+	transcripts := map[string]bool{}
+	if feedConfig.TranscriptLang != "" {
+		for _, episode := range f.Episodes {
+			if episode.Status != model.EpisodeDownloaded {
+				continue
+			}
+			size, err := u.fs.Size(ctx, fmt.Sprintf("%s/%s", feedConfig.ID, feed.TranscriptName(feedConfig, episode)))
+			if err == nil && size > 0 {
+				transcripts[episode.ID] = true
+			}
+		}
 	}
 
 	// Build iTunes XML feed with data received from builder
@@ -339,7 +424,7 @@ func (u *Manager) buildXML(ctx context.Context, feedConfig *feed.Config) error {
 	}
 
 	var (
-		reader  = bytes.NewReader([]byte(feed.RenderXML(podcast, f, feedConfig)))
+		reader  = bytes.NewReader([]byte(feed.RenderXMLWith(podcast, f, feedConfig, feed.RenderOptions{Hostname: u.hostname, Transcripts: transcripts})))
 		xmlName = fmt.Sprintf("%s.xml", feedConfig.ID)
 	)
 
@@ -424,6 +509,13 @@ func (u *Manager) cleanup(ctx context.Context, feedConfig *feed.Config) error {
 			}
 
 			logger.WithField("episode_id", episode.ID).Info("episode was not found - file does not exist")
+		}
+
+		if feedConfig.TranscriptLang != "" {
+			transcriptPath := fmt.Sprintf("%s/%s", feedConfig.ID, feed.TranscriptName(feedConfig, episode))
+			if err := u.fs.Delete(ctx, transcriptPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				logger.WithError(err).Warnf("failed to delete transcript: %s", episode.ID)
+			}
 		}
 
 		if err := u.db.UpdateEpisode(feedID, episode.ID, func(episode *model.Episode) error {
