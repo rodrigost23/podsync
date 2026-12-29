@@ -141,6 +141,14 @@ vimeo = [ # Multiple keys will be rotated.
   # cleans that up. Episodes without captions are skipped, and retried for 3 days after publication.
   transcript_lang = "en"
 
+  # Optional. Rewrite the episode description shown in the feed, for example to add a link to the
+  # video. Tokens: {{description}}, {{video_url}}.
+  description_template = "Watch on YouTube: {{video_url}}\n\n{{description}}"
+
+  # Optional. Publication dates to show instead of the upload date, keyed by video ID. Useful when
+  # videos were uploaded long after they were first broadcast. Unlisted episodes keep their date.
+  pub_dates = { dQw4w9WgXcQ = "2019-11-12" }
+
   # Optional season rules, matched against the episode title. The first matching rule wins and
   # episodes that match no rule get no season. `season` must be a positive integer (written as
   # <itunes:season>). `name` adds a Podcasting 2.0 <podcast:season name="..."> tag. `bonus = true`

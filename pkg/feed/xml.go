@@ -129,8 +129,10 @@ func Build(_ctx context.Context, feed *model.Feed, cfg *Config, hostname string)
 		}
 	}
 
-	// Sort all episodes in descending order
-	sort.Sort(timeSlice(feed.Episodes))
+	// Sort all episodes in descending order of the date shown in the feed
+	sort.SliceStable(feed.Episodes, func(i, j int) bool {
+		return DisplayDate(cfg.PubDates, feed.Episodes[i]).After(DisplayDate(cfg.PubDates, feed.Episodes[j]))
+	})
 
 	for i, episode := range feed.Episodes {
 		if episode.Status != model.EpisodeDownloaded {
@@ -138,20 +140,24 @@ func Build(_ctx context.Context, feed *model.Feed, cfg *Config, hostname string)
 			continue
 		}
 
-		displayTitle := DisplayTitle(cfg.TitleReplace, episode.Title)
+		var (
+			displayTitle = DisplayTitle(cfg.TitleReplace, episode.Title)
+			description  = DisplayDescription(cfg.DescriptionTemplate, episode)
+			pubDate      = DisplayDate(cfg.PubDates, episode)
+		)
 
 		item := itunes.Item{
 			GUID:        episode.ID,
 			Link:        episode.VideoURL,
 			Title:       displayTitle,
-			Description: episode.Description,
+			Description: description,
 			ISubtitle:   displayTitle,
 			// Some app prefer 1-based order
 			IOrder: strconv.Itoa(i + 1),
 		}
 
-		item.AddPubDate(&episode.PubDate)
-		item.AddSummary(episode.Description)
+		item.AddPubDate(&pubDate)
+		item.AddSummary(description)
 		item.AddImage(episode.Thumbnail)
 		item.AddDuration(episode.Duration)
 
@@ -298,6 +304,58 @@ func DisplayTitle(rules []TitleReplacement, title string) string {
 		return title
 	}
 	return result
+}
+
+const pubDateLayout = "2006-01-02"
+
+var descriptionTokenPattern = regexp.MustCompile(`{{\s*([^{}]*?)\s*}}`)
+
+// ValidatePubDates checks that every pub_dates value is a "YYYY-MM-DD" date.
+func ValidatePubDates(dates map[string]string) error {
+	for id, date := range dates {
+		if _, err := time.Parse(pubDateLayout, date); err != nil {
+			return errors.Errorf("pub_dates[%q]: %q is not a YYYY-MM-DD date", id, date)
+		}
+	}
+	return nil
+}
+
+// DisplayDate is the publication date shown in the feed: the pub_dates entry for the episode at
+// noon UTC (so that no time zone moves it to another day), or else the episode's own date.
+func DisplayDate(dates map[string]string, episode *model.Episode) time.Time {
+	if value, ok := dates[episode.ID]; ok {
+		if date, err := time.Parse(pubDateLayout, value); err == nil {
+			return date.Add(12 * time.Hour)
+		}
+	}
+	return episode.PubDate
+}
+
+// ValidateDescriptionTemplate rejects unknown {{tokens}} in a description_template.
+func ValidateDescriptionTemplate(template string) error {
+	for _, match := range descriptionTokenPattern.FindAllStringSubmatch(template, -1) {
+		if match[1] != "description" && match[1] != "video_url" {
+			return errors.Errorf("unknown description template token %q", match[1])
+		}
+	}
+	return nil
+}
+
+// DisplayDescription renders the description_template for an episode. An empty template keeps
+// the episode's description.
+func DisplayDescription(template string, episode *model.Episode) string {
+	if template == "" {
+		return episode.Description
+	}
+	return descriptionTokenPattern.ReplaceAllStringFunc(template, func(token string) string {
+		switch descriptionTokenPattern.FindStringSubmatch(token)[1] {
+		case "description":
+			return episode.Description
+		case "video_url":
+			return episode.VideoURL
+		}
+		return token
+	})
 }
 
 const podcastNamespace = "https://podcastindex.org/namespace/1.0"

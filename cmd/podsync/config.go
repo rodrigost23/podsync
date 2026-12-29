@@ -134,6 +134,12 @@ func (c *Config) validate() error {
 		if err := feed.ValidateSeasonRules(f.Seasons); err != nil {
 			result = multierror.Append(result, errors.Wrapf(err, "invalid seasons for %q", id))
 		}
+		if err := feed.ValidatePubDates(f.PubDates); err != nil {
+			result = multierror.Append(result, errors.Wrapf(err, "invalid pub_dates for %q", id))
+		}
+		if err := feed.ValidateDescriptionTemplate(f.DescriptionTemplate); err != nil {
+			result = multierror.Append(result, errors.Wrapf(err, "invalid description_template for %q", id))
+		}
 		if err := feed.ValidateTranscriptLang(f.TranscriptLang); err != nil {
 			result = multierror.Append(result, errors.Wrapf(err, "invalid transcript_lang for %q", id))
 		}

@@ -90,6 +90,14 @@ type Config struct {
 	// episode then gets a WebVTT transcript next to its media file, listed in the feed with a
 	// Podcasting 2.0 <podcast:transcript> tag. Empty (the default) disables transcripts.
 	TranscriptLang string `toml:"transcript_lang"`
+	// PubDates overrides the publication date shown in the feed, keyed by video ID, with dates as
+	// "YYYY-MM-DD". Useful when videos were uploaded long after they were first broadcast.
+	// Episodes not listed keep their original date. Filenames, filters and cleanup are unaffected.
+	PubDates map[string]string `toml:"pub_dates"`
+	// DescriptionTemplate rewrites the episode description shown in the feed. It may use the
+	// {{description}} and {{video_url}} tokens. Empty keeps the description as is.
+	// Example: "Watch on YouTube: {{video_url}}\n\n{{description}}"
+	DescriptionTemplate string `toml:"description_template"`
 }
 
 // TitleReplacement is one find-and-replace step applied to episode titles.
